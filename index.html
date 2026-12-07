@@ -104,7 +104,7 @@
         <ul id="dashReprice"></ul>
       </section>
       <section class="ledger month-chart">
-        <h2>Months</h2>
+        <h2>Monthly profit</h2>
         <div id="dashMonths" class="month-line"></div>
       </section>
       <div class="split">
@@ -150,6 +150,7 @@
           <span class="eyebrow">Search</span>
           <input id="search" type="search" placeholder="Name, type, or notes" autocomplete="off">
         </label>
+        <label class="search"><span class="eyebrow">Purchase month</span><input id="inventoryMonth" type="month"></label>
       </div>
 
       <div class="table-wrap">
@@ -158,6 +159,7 @@
           <thead>
             <tr>
               <th scope="col" aria-sort="ascending"><button type="button" data-sort="name">Item</button></th>
+              <th scope="col">Reservation</th>
               <th scope="col" aria-sort="none"><button type="button" data-sort="type">Type</button></th>
               <th scope="col" aria-sort="none"><button type="button" data-sort="condition">Condition</button></th>
               <th scope="col" class="num" aria-sort="none"><button type="button" data-sort="reprice" title="Days until the next weekly price cut.">Days to reprice</button></th>
@@ -205,8 +207,8 @@
           <input id="saleSearch" type="search" placeholder="Game" autocomplete="off">
         </label>
         <label class="search">
-          <span class="eyebrow">Sale date</span>
-          <input id="saleDate" type="date">
+          <span class="eyebrow">Sale month</span>
+          <input id="saleDate" type="month">
         </label>
       </div>
       <div class="table-wrap">
@@ -255,6 +257,7 @@
           <span class="eyebrow">Search</span>
           <input id="expenseSearch" type="search" placeholder="Name, category, or notes" autocomplete="off">
         </label>
+        <label class="search"><span class="eyebrow">Payment month</span><input id="expenseMonth" type="month"></label>
       </div>
       <div class="table-wrap">
         <table>
@@ -455,8 +458,9 @@
             <input type="checkbox" name="reserved">
             <span>Reserved</span>
           </label>
+          <label id="field-purpose"><span>Reserved for</span><select name="reservePurpose"><option value="sale">Sale</option><option value="trade">Trade</option></select></label>
           <label id="field-fulfill">
-            <span>Sell / ship</span>
+            <span>Handoff date</span>
             <input type="date" name="fulfillOn">
           </label>
         </div>

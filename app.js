@@ -322,6 +322,53 @@ function installmentOf(row) {
   return { term, month };
 }
 
+function nextDeadline(date) {
+  const [year, month, day] = date.split("-").map(Number);
+  const lastDay = new Date(year, month, 0).getDate();
+  const nextLastDay = new Date(year, month + 1, 0).getDate();
+  return dayKey(new Date(year, month, day === lastDay ? nextLastDay : Math.min(day, nextLastDay)));
+}
+
+// Older payments advanced the installment number but kept the original due date.
+function repairedDeadline(bill, ledger) {
+  const plan = installmentOf(bill);
+  if (!plan || plan.month < 2 || !bill.date) return bill.date;
+  if (ledger.expenses.some((row) => row.id.startsWith(`installment:${bill.id}:`))) return bill.date;
+  const sameBill = (row) => row.name === bill.name && row.amount === bill.amount && row.category === bill.category;
+  if (ledger.upcoming.some((row) => row.id !== bill.id && sameBill(row))) return bill.date;
+  const payments = ledger.expenses.filter((row) => sameBill(row) && !row.id.startsWith("installment:"));
+  let date = bill.date;
+  for (let paid = 1; paid < plan.month; paid++) {
+    const suffix = `Month ${paid} of ${plan.term}`;
+    const matches = payments.filter((row) => row.notes.split(" · ").pop() === suffix);
+    if (matches.length === 1 && matches[0].date.slice(0, 7) === date.slice(0, 7)) {
+      date = nextDeadline(date);
+    } else if (date !== bill.date) {
+      return bill.date;
+    }
+  }
+  return date;
+}
+
+async function repairUpcomingDeadlines(ledger, owner) {
+  for (const bill of ledger.upcoming) {
+    const date = repairedDeadline(bill, ledger);
+    if (date === bill.date) continue;
+    const result = await supabase.from("upcoming").update({ date })
+      .eq("user_id", owner).eq("id", bill.id).eq("date", bill.date)
+      .eq("plan", bill.plan).eq("term", bill.term).eq("month", bill.month).select("date");
+    if (result.error) throw new Error(result.error.message);
+    if (result.data.length) bill.date = date;
+    else {
+      // Another admin may have paid or edited the bill during this read.
+      const current = await supabase.from("upcoming").select("*").eq("user_id", owner);
+      if (current.error) throw new Error(current.error.message);
+      ledger.upcoming = current.data.map(mapExpense);
+      return;
+    }
+  }
+}
+
 function mapExpense(raw) {
   if (!raw || raw.id == null || !raw.name) return null;
   const term = INSTALLMENT_TERMS.includes(int(raw.term)) ? int(raw.term) : null;
@@ -386,6 +433,7 @@ function normalize(data) {
       reorderAt: Math.max(0, int(raw.reorderAt)),
       notes: held.notes,
       reserved,
+      reservePurpose: reserved && (raw.reservePurpose || held.reservePurpose) === "trade" ? "trade" : "sale",
       fulfillOn: reserved ? fulfillOn : "",
       ...(repricedAt ? { repricedAt } : {}),
     });
@@ -475,17 +523,17 @@ function unpackNotes(stored) {
   const mark = body.lastIndexOf(RESERVE_MARK);
   if (mark < 0) return { notes: body, reserved: false, fulfillOn: "", repricedAt };
   const notes = body.slice(0, mark);
-  const [flag, date] = body.slice(mark + RESERVE_MARK.length).split("|");
+  const [flag, date, purpose] = body.slice(mark + RESERVE_MARK.length).split("|");
   const fulfillOn = /^\d{4}-\d{2}-\d{2}$/.test(date || "") ? date : "";
   if (flag !== "0" && flag !== "1") return { notes: body, reserved: false, fulfillOn: "", repricedAt };
-  return { notes, reserved: flag === "1" || Boolean(fulfillOn), fulfillOn, repricedAt };
+  return { notes, reserved: flag === "1" || Boolean(fulfillOn), fulfillOn, reservePurpose: purpose === "trade" ? "trade" : "sale", repricedAt };
 }
 
 function packNotes(item) {
   let notes = unpackNotes(item?.notes).notes;
   const fulfillOn = /^\d{4}-\d{2}-\d{2}$/.test(item?.fulfillOn || "") ? item.fulfillOn : "";
   if (item?.reserved || fulfillOn) {
-    notes = `${notes}${RESERVE_MARK}${item?.reserved ? "1" : "0"}|${fulfillOn}`;
+    notes = `${notes}${RESERVE_MARK}${item?.reserved ? "1" : "0"}|${fulfillOn}${item.reservePurpose === "trade" ? "|trade" : ""}`;
   }
   if (item?.repricedAt && REPRICE_AT.test(item.repricedAt)) {
     notes = `${notes}${REPRICE_MARK}${item.repricedAt}`;
@@ -768,6 +816,7 @@ async function fetchLedger(id) {
   for (const key of ["expenses", "upcoming", "investors"]) {
     if (normalized[key] == null) normalized[key] = [];
   }
+  await repairUpcomingDeadlines(normalized, id);
   return normalized;
 }
 
@@ -960,11 +1009,25 @@ function matchesQuery(item) {
   return `${item.name} ${item.category} ${item.series || ""} ${item.platform || ""} ${switchVersion(item)} ${item.condition || ""} ${item.notes} ${item.reserved ? "reserved" : ""} ${item.fulfillOn || ""}`.toLowerCase().includes(query);
 }
 
+function inventoryGroup(item) {
+  if (typeBucket(item.category) !== "Game") return 3;
+  const version = switchVersion(item);
+  return version === "NS2" ? 0 : version === "NS1" ? 1 : 2;
+}
+
 function visibleItems() {
-  const items = state.items.filter(matchesQuery);
+  const month = $("#inventoryMonth").value;
+  const buys = month ? state.movements.filter((entry) => entry.type === "buy" && monthKey(entry.at) === month) : [];
+  const ids = new Set(buys.map((entry) => entry.itemId));
+  const names = new Set(buys.filter((entry) => !entry.itemId).map((entry) => entry.itemName));
+  const items = state.items.filter((item) => matchesQuery(item) && (!month || ids.has(item.id) || names.has(item.name)));
 
   const dir = ui.dir === "asc" ? 1 : -1;
   items.sort((a, b) => {
+    const first = inventoryGroup(a);
+    const second = inventoryGroup(b);
+    if (first !== second) return first - second;
+    if (first < 3) return gameLabel(a.name, switchVersion(a)).localeCompare(gameLabel(b.name, switchVersion(b)), "en", { sensitivity: "base", numeric: true });
     let cmp = 0;
     if (ui.sort === "name") cmp = a.name.localeCompare(b.name);
     else if (ui.sort === "type") cmp = a.category.localeCompare(b.category);
@@ -1005,11 +1068,13 @@ function rowHTML(item) {
   const credit = waiting > 0
     ? `<button type="button" class="credit-act" data-action="credit" data-id="${id}" aria-label="Credit ${money(waiting)} for ${esc(orderTitle(waitingSales))}">Credit ${money(waiting)}</button>`
     : "";
-  const reserved = item.reserved
-    ? `<button type="button" class="reserve-tag on" data-action="reserve" data-id="${id}" aria-pressed="true">Reserved</button>`
-    : `<button type="button" class="reserve-tag" data-action="reserve" data-id="${id}" aria-pressed="false">Reserve</button>`;
+  const reserved = `<select class="reserve-tag${item.reserved ? " on" : ""}" data-reservation="${id}" aria-label="Reservation for ${name}">
+    <option value="">Reserve</option>
+    <option value="sale"${item.reserved && item.reservePurpose !== "trade" ? " selected" : ""}>For sale</option>
+    <option value="trade"${item.reserved && item.reservePurpose === "trade" ? " selected" : ""}>For trade</option>
+  </select>`;
   const ship = item.reserved
-    ? `<label class="reserve-when"><span>Sell / ship</span><input type="date" data-fulfill="${id}" value="${esc(item.fulfillOn || "")}" aria-label="Date to sell or ship ${name}"></label>`
+    ? `<label class="reserve-when"><span>Handoff</span><input type="date" data-fulfill="${id}" value="${esc(item.fulfillOn || "")}" aria-label="Handoff date for ${name}"></label>`
     : "";
   const wait = repriceWait(item);
   const age = repriceAge(item);
@@ -1026,10 +1091,9 @@ function rowHTML(item) {
       <span class="item-title">
         ${switchTag(item)}
         <button type="button" class="item-name" data-action="edit" data-id="${id}">${name}</button>
-        ${reserved}
       </span>
-      ${ship}
     </td>
+    <td data-label="Reservation"><div class="reservation-controls">${reserved}${ship}</div></td>
     <td data-label="Type">${esc(item.category)}</td>
     <td data-label="Condition">${[item.condition, typeBucket(item.category) === "Game" && CODE_LABELS.get(item.codeStatus)].filter(Boolean).map(esc).join(" · ") || "-"}</td>
     <td class="num${wait === 0 ? " reprice-due" : ""}" data-label="Days to reprice" title="${esc(repriceTitle)}">${reprice}</td>
@@ -1073,7 +1137,7 @@ function renderRows() {
     const message = state.items.length === 0
       ? "No items yet. Add the first piece you buy."
       : "Nothing in this view.";
-    tbody.innerHTML = `<tr><td class="empty" colspan="8">${message}</td></tr>`;
+    tbody.innerHTML = `<tr><td class="empty" colspan="9">${message}</td></tr>`;
     return;
   }
   tbody.innerHTML = items.map(rowHTML).join("");
@@ -1368,8 +1432,8 @@ function monthSeries() {
   let oldest = current;
   for (const key of monthKeys()) if (key < oldest) oldest = key;
   const rows = [];
-  let cursor = oldest;
-  while (cursor <= current && rows.length < 24) {
+  let cursor = oldest < shiftMonth(current, -11) ? shiftMonth(current, -11) : oldest;
+  while (cursor <= current) {
     rows.push({ key: cursor, ...monthBucket(cursor) });
     cursor = shiftMonth(cursor, 1);
   }
@@ -1381,8 +1445,10 @@ function renderMonthLine() {
   host.replaceChildren();
   const nowKey = monthKeyFromDate(new Date());
   const rows = monthSeries();
-  const max = Math.max(...rows.map((row) => row.units), 0);
-  const yOf = (units) => 14 + (max > 0 ? units / max : 0) * 52;
+  const profits = rows.map((row) => row.profit);
+  const min = Math.min(0, ...profits);
+  const max = Math.max(0, ...profits);
+  const yOf = (profit) => 14 + (max === min ? 0 : (profit - min) / (max - min)) * 52;
   host.style.setProperty("--months", String(rows.length));
   host.setAttribute("role", "img");
   host.setAttribute("aria-label", rows.map((row) => {
@@ -1396,8 +1462,8 @@ function renderMonthLine() {
   svg.setAttribute("viewBox", `0 0 ${Math.max(rows.length, 1)} 100`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("aria-hidden", "true");
-  const coords = rows.map((row, index) => ({ x: index + 0.5, y: 100 - yOf(row.units) }));
-  const baseline = 86;
+  const coords = rows.map((row, index) => ({ x: index + 0.5, y: 100 - yOf(row.profit) }));
+  const baseline = 100 - yOf(0);
   const base = document.createElementNS("http://www.w3.org/2000/svg", "line");
   base.setAttribute("x1", "0");
   base.setAttribute("y1", String(baseline));
@@ -1419,7 +1485,7 @@ function renderMonthLine() {
   axis.className = "month-axis";
   for (const row of rows) {
     const point = document.createElement("li");
-    point.style.setProperty("--y", `${yOf(row.units)}%`);
+    point.style.setProperty("--y", `${yOf(row.profit)}%`);
     const profit = document.createElement("span");
     profit.className = row.profit < 0 ? "month-profit neg" : "month-profit";
     profit.textContent = money(row.profit);
@@ -2026,12 +2092,12 @@ function renderCategoryBoards() {
     const meta = document.createElement("span");
     meta.className = "category";
     meta.textContent = board.units
-      ? `${board.units} sold · ${money(board.profit)} profit`
+      ? `${board.units} sold`
       : "No sales yet";
     text.append(meta);
     const aside = document.createElement("span");
     aside.className = "aside";
-    aside.textContent = board.units ? money(board.revenue) : "—";
+    aside.textContent = board.units ? `${money(board.profit)} profit` : "—";
     summary.append(text, aside);
     details.append(summary);
     if (board.groups.length === 0) {
@@ -2047,11 +2113,11 @@ function renderCategoryBoards() {
         label.textContent = group.label;
         const groupMeta = document.createElement("span");
         groupMeta.className = "category";
-        groupMeta.textContent = `${group.units} sold · ${money(group.profit)} profit`;
+        groupMeta.textContent = `${group.units} sold`;
         label.append(groupMeta);
         const groupAside = document.createElement("span");
         groupAside.className = "aside";
-        groupAside.textContent = money(group.revenue);
+        groupAside.textContent = `${money(group.profit)} profit`;
         item.append(label, groupAside);
         list.append(item);
       }
@@ -2115,7 +2181,7 @@ function renderSales() {
   const query = $("#saleSearch").value;
   const date = $("#saleDate").value;
   const orders = orderGroups(salesList());
-  const matched = orders.filter((order) => (!date || dayKey(new Date(order.at)) === date) && textMatch(
+  const matched = orders.filter((order) => (!date || monthKey(order.at) === date) && textMatch(
     query,
     ...order.lines.flatMap((sale) => {
       const item = saleItem(sale);
@@ -2215,11 +2281,13 @@ function expenseRow(row, kind) {
 
 function renderExpenses() {
   const query = $("#expenseSearch").value;
+  const month = $("#expenseMonth").value;
   const matched = state.expenses
+    .filter((row) => !month || row.date.slice(0, 7) === month)
     .filter((row) => textMatch(query, row.name, row.category, row.notes))
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
-  const source = query.trim() ? matched : state.expenses;
+  const source = matched;
   $("#expense-total").textContent = money(sumAmount(source));
   $("#expense-month").textContent = money(sumAmount(source.filter((row) => inThisMonth(row.date))));
   $("#expense-count").textContent = String(source.length);
@@ -2556,6 +2624,7 @@ function readItemForm(form) {
     reorderAt: existing ? existing.reorderAt : 0,
     notes: form.notes.value.trim(),
     reserved: form.reserved.checked,
+    reservePurpose: form.reserved.checked ? form.reservePurpose.value : "sale",
     fulfillOn: form.reserved.checked && /^\d{4}-\d{2}-\d{2}$/.test(form.fulfillOn.value) ? form.fulfillOn.value : "",
   };
 }
@@ -2563,6 +2632,8 @@ function readItemForm(form) {
 function setReserveFields(item) {
   const form = $("#itemForm");
   form.reserved.checked = Boolean(item?.reserved);
+  form.reservePurpose.value = item?.reservePurpose || "sale";
+  $("#field-purpose").hidden = !form.reserved.checked;
   form.fulfillOn.value = item?.fulfillOn || "";
   $("#field-fulfill").hidden = !form.reserved.checked;
 }
@@ -3307,7 +3378,7 @@ function markPaid(id) {
     ? [bill.notes, `Month ${plan.month} of ${plan.term}`].filter(Boolean).join(" · ")
     : bill.notes;
   state.expenses.push({
-    id: uid(),
+    id: plan ? `installment:${bill.id}:${uid()}` : uid(),
     name: bill.name,
     category: bill.category,
     amount: bill.amount,
@@ -3319,6 +3390,7 @@ function markPaid(id) {
     notify(plan ? `Paid off ${bill.name}.` : `Paid ${bill.name}.`);
   } else {
     bill.month = plan.month + 1;
+    bill.date = nextDeadline(bill.date || todayKey());
     notify(`Paid month ${plan.month} of ${plan.term} for ${bill.name}.`);
   }
   save();
@@ -3466,6 +3538,8 @@ function bind() {
     render();
   });
 
+  $("#inventoryMonth").addEventListener("input", renderRows);
+  $("#expenseMonth").addEventListener("input", renderExpenses);
   for (const id of ["saleSearch", "saleDate"]) {
     $(`#${id}`).addEventListener("input", () => {
       salePage = 1;
@@ -3514,6 +3588,17 @@ function bind() {
   $("#fundsForm").addEventListener("submit", onFundsSubmit);
 
   $("#rows").addEventListener("change", (event) => {
+    const choice = event.target.closest("[data-reservation]");
+    if (choice) {
+      const item = itemById(choice.dataset.reservation);
+      if (!item) return;
+      item.reserved = Boolean(choice.value);
+      item.reservePurpose = choice.value || "sale";
+      if (!item.reserved) item.fulfillOn = "";
+      save();
+      render();
+      return;
+    }
     const input = event.target.closest("[data-fulfill]");
     if (!input) return;
     const item = itemById(input.dataset.fulfill);
@@ -3538,16 +3623,6 @@ function bind() {
       deleteArmedId = null;
       movementDeleteArmedId = null;
       creditItem(id);
-      return;
-    }
-    if (action === "reserve") {
-      const item = itemById(id);
-      if (!item) return;
-      item.reserved = !item.reserved;
-      if (!item.reserved) item.fulfillOn = "";
-      notify(item.reserved ? `${item.name} is reserved.` : `${item.name} is no longer reserved.`);
-      save();
-      render();
       return;
     }
     const wasArmed = deleteArmedId != null || movementDeleteArmedId != null;
@@ -3580,7 +3655,10 @@ function bind() {
       const detected = versionFromName(event.target.value);
       if (detected && !$("#field-version").hidden) event.currentTarget.elements.platform.value = detected;
     }
-    if (event.target.name === "reserved") $("#field-fulfill").hidden = !event.target.checked;
+    if (event.target.name === "reserved") {
+      $("#field-fulfill").hidden = !event.target.checked;
+      $("#field-purpose").hidden = !event.target.checked;
+    }
     setRemoveArmed(false);
     updateItemPreview();
   });
