@@ -203,11 +203,12 @@ function textMatch(query, ...parts) {
   return parts.join(" ").toLowerCase().includes(needle);
 }
 
-const TABS = ["dashboard", "inventory", "sales", "expenses", "upcoming", "investors", "history"];
+const TABS = ["dashboard", "inventory", "caption", "sales", "expenses", "upcoming", "investors", "history"];
 
 const TAB_TITLES = {
   dashboard: "Dashboard",
   inventory: "Inventory",
+  caption: "Caption",
   sales: "Sell log",
   expenses: "Expenses",
   upcoming: "Upcoming expenses",
@@ -217,6 +218,7 @@ const TAB_TITLES = {
 
 const TAB_ACTIONS = {
   inventory: "Add item",
+  caption: "Copy caption",
   sales: "New order",
   expenses: "Add expense",
   upcoming: "Add upcoming",
@@ -1297,6 +1299,7 @@ function renderChrome() {
   const button = $("#addBtn");
   button.hidden = !action;
   if (action) button.textContent = action;
+  button.disabled = false;
 
   for (const id of TABS) {
     $(`#panel-${id}`).hidden = id !== ui.tab;
@@ -2465,10 +2468,137 @@ function renderHistory() {
   });
 }
 
+const captionDate = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Manila", month: "long", day: "numeric", year: "numeric",
+});
+const captionTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit", hour12: true,
+});
+const wholePesoPrice = new Intl.NumberFormat("en-PH", {
+  style: "currency", currency: "PHP", maximumFractionDigits: 0, minimumFractionDigits: 0,
+});
+
+function captionStock(items, platform) {
+  const games = items.filter((item) => switchVersion(item) === platform);
+  if (!games.length) return "";
+  const withCase = games.filter((item) => item.condition === "Complete w/ Case");
+  const cartOnly = games.filter((item) => item.condition === "Cartridge Only");
+  const split = withCase.length > 0 && cartOnly.length > 0;
+  function listings(rows) {
+    const lines = rows.map((item) => {
+      const title = gameLabel(item.name, platform);
+      const details = [];
+      if (item.condition === "Cartridge Only" && !split) details.push("Cart Only");
+      if (item.codeStatus === "unused") details.push("Unused Code");
+      if (item.codeStatus === "used") details.push("Used Code");
+      const label = details.length ? ` (${details.join(", ")})` : "";
+      const price = item.price % 100 ? money(item.price) : wholePesoPrice.format(item.price / 100);
+      return { title, line: `• ${esc(title)}${label}: <strong>${price}</strong>` };
+    });
+    lines.sort((a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) || a.line.localeCompare(b.line));
+    return [...new Set(lines.map((entry) => entry.line))].join("\n");
+  }
+  const blocks = [`<strong>NINTENDO SWITCH ${platform === "NS2" ? "2" : "1"} GAMES</strong>`];
+  if (split) {
+    blocks.push(`<strong>WITH CASE</strong>\n${listings(withCase)}`, `<strong>CART ONLY</strong>\n${listings(cartOnly)}`);
+    const other = games.filter((item) => !withCase.includes(item) && !cartOnly.includes(item));
+    if (other.length) blocks.push(`<strong>OTHER CONDITION</strong>\n${listings(other)}`);
+  } else {
+    blocks.push(listings(games));
+  }
+  return blocks.join("\n\n");
+}
+
+function renderCaption() {
+  const games = state.items.filter((item) => item.quantity > 0 && !item.reserved && typeBucket(item.category) === "Game");
+  const sections = ["NS2", "NS1"].map((platform) => captionStock(games, platform)).filter(Boolean);
+  const missing = games.filter((item) => !switchVersion(item)).length;
+  const warnings = [];
+  if (!sections.length) warnings.push("No available Switch games to post.");
+  if (missing) warnings.push(`Set the Switch version in Inventory to include ${missing} more ${missing === 1 ? "listing" : "listings"}.`);
+  const notice = $("#captionNotice");
+  notice.textContent = warnings.join(" ");
+  notice.hidden = !warnings.length;
+  $("#addBtn").disabled = !sections.length;
+  const preview = $("#stockCaption");
+  preview.hidden = !sections.length;
+  if (!sections.length) {
+    preview.replaceChildren();
+    return;
+  }
+  const now = new Date();
+  const stamp = `${captionDate.format(now)} • ${captionTime.format(now).replace(":00", "")}`;
+  const caption = `<strong>FOR SALE @ Pixel Bros!</strong>
+💰 Need cash? We're always buying games! PM us your offers.
+🔄 Trades accepted! Trade values are higher than listed prices.
+
+ㅤ
+
+💚 <strong>BUNDLE DEALS</strong> 💛
+• 2 games: <strong>₱100 OFF</strong>
+• 3 games: <strong>₱100 OFF + FREE LBC/J&amp;T shipping</strong>
+
+ㅤ
+
+<strong>AVAILABLE STOCK | ${stamp}</strong>
+
+${sections.join("\n\n")}
+
+ㅤ
+
+📍 <strong>PICKUP / DELIVERY (PREFERRED)</strong>
+• Maypajo, South Caloocan
+• Lalamove / GrabExpress / J&amp;T / LBC / Courier of your choice
+
+<em>Shipping fee is shouldered by the buyer unless eligible for free shipping.</em>
+
+🤝 <strong>MEETUPS</strong>
+• Maypajo, Caloocan
+• SM Center Sangandaan
+• SM City Grand Central
+• LRT Stations
+
+<em>Nearby meetups or by schedule. Mall and LRT meetups: Tues/Thurs, 10 AM.</em>
+
+💳 <strong>PAYMENT:</strong> Cash / GCash / Bank Transfer
+
+📩 PM us for reservations, inquiries, or offers!`;
+  preview.innerHTML = caption.replaceAll("\n", "<br>");
+}
+
+async function copyCaption() {
+  renderCaption();
+  const preview = $("#stockCaption");
+  if (preview.hidden) return;
+  const plain = preview.innerText;
+  if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([preview.innerHTML], { type: "text/html" }),
+        "text/plain": new Blob([plain], { type: "text/plain" }),
+      })]);
+      notify("Caption copied.");
+      return;
+    } catch { /* Try plain text when formatted copying is unavailable. */ }
+  }
+  try {
+    await navigator.clipboard.writeText(plain);
+    notify("Caption copied.");
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(preview);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    notify("Caption selected. Use Copy to copy it.");
+  }
+}
+
 function render() {
   stockAgeById = stockAges();
   dueCuts = priceCuts();
   renderChrome();
+  if (ui.tab === "caption") renderCaption();
   renderDashboard();
   renderStats();
   renderSort();
@@ -3512,6 +3642,7 @@ function bind() {
 
   $("#addBtn").addEventListener("click", () => {
     if (ui.tab === "inventory") openItemDialog(null);
+    else if (ui.tab === "caption") copyCaption();
     else if (ui.tab === "sales") openNewOrder();
     else if (ui.tab === "expenses") openRecord("expense");
     else if (ui.tab === "upcoming") openRecord("upcoming");
