@@ -67,6 +67,7 @@
       <span id="tabIndicator" class="tab-indicator" aria-hidden="true"></span>
       <button type="button" class="tab" id="tab-dashboard" role="tab" data-tab="dashboard" aria-selected="true" aria-controls="panel-dashboard">Dashboard</button>
       <button type="button" class="tab" id="tab-inventory" role="tab" data-tab="inventory" aria-selected="false" aria-controls="panel-inventory">Inventory</button>
+      <button type="button" class="tab" id="tab-caption" role="tab" data-tab="caption" aria-selected="false" aria-controls="panel-caption">Caption</button>
       <button type="button" class="tab" id="tab-sales" role="tab" data-tab="sales" aria-selected="false" aria-controls="panel-sales">Sell log</button>
       <button type="button" class="tab" id="tab-expenses" role="tab" data-tab="expenses" aria-selected="false" aria-controls="panel-expenses">Expenses</button>
       <button type="button" class="tab" id="tab-upcoming" role="tab" data-tab="upcoming" aria-selected="false" aria-controls="panel-upcoming">Upcoming expenses</button>
@@ -392,6 +393,11 @@
           <tbody id="historyRows"></tbody>
         </table>
       </div>
+    </section>
+
+    <section id="panel-caption" class="panel" role="tabpanel" aria-labelledby="tab-caption" hidden>
+      <p id="captionNotice" class="dash-note" hidden></p>
+      <article id="stockCaption" aria-label="Stock post caption"></article>
     </section>
 
     <footer>
