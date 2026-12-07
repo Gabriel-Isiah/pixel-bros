@@ -493,6 +493,14 @@ th button {
   max-width: 340px;
 }
 
+.sale-pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
 .search input,
 .sheet input,
 .sheet textarea,
