@@ -394,14 +394,16 @@
         <button type="button" class="icon-close" data-close aria-label="Close"><span aria-hidden="true">×</span></button>
       </div>
       <div class="fields">
-        <label class="wide">
-          <span>Name</span>
-          <input name="name" required maxlength="80" autocomplete="off">
-        </label>
-        <label id="field-quantity" class="wide">
-          <span>Quantity</span>
-          <input name="quantity" type="number" min="1" step="1" inputmode="numeric" value="1" required>
-        </label>
+        <div class="wide item-name-quantity">
+          <label>
+            <span>Name</span>
+            <input name="name" required maxlength="80" autocomplete="off">
+          </label>
+          <label id="field-quantity">
+            <span>Quantity</span>
+            <input name="quantity" type="number" min="1" step="1" inputmode="numeric" value="1" required>
+          </label>
+        </div>
         <label id="field-type">
           <span>Type</span>
           <select name="category" required></select>
@@ -410,12 +412,21 @@
           <span>Condition</span>
           <select name="condition" required></select>
         </label>
-        <label id="field-version" class="wide" hidden>
+        <label id="field-version" hidden>
           <span>Version</span>
           <select name="platform">
             <option value="">Not set</option>
             <option value="NS1">NS1</option>
             <option value="NS2">NS2</option>
+          </select>
+        </label>
+        <label id="field-code" hidden>
+          <span>Game code</span>
+          <select name="codeStatus">
+            <option value="" hidden>Not recorded</option>
+            <option value="none" selected>No code</option>
+            <option value="unused">Unused code</option>
+            <option value="used">Used code</option>
           </select>
         </label>
         <label>
@@ -428,7 +439,7 @@
         </label>
         <label class="wide">
           <span>Notes</span>
-          <textarea name="notes" maxlength="280" rows="3"></textarea>
+          <textarea name="notes" maxlength="280" rows="2"></textarea>
         </label>
         <div class="wide reserve-block">
           <label class="reserve-check">

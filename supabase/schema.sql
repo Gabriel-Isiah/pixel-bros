@@ -19,6 +19,8 @@ create table if not exists public.items (
 );
 
 alter table public.items add column if not exists condition text not null default '';
+alter table public.items add column if not exists code_status text
+  check (code_status in ('none', 'unused', 'used'));
 
 create table if not exists public.movements (
   user_id uuid not null references auth.users (id) on delete cascade,
