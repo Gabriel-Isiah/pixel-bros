@@ -5,6 +5,7 @@ const IMPORTED = "bns-imported-v1";
 const FUNDS_KEY = "bns-funds-adjustment";
 const TABLES = ["items", "movements", "expenses", "upcoming", "investors"];
 const SALE_TYPES = ["Game", "Hardware", "Accessory"];
+const CODE_LABELS = new Map([["none", "No code"], ["unused", "Unused code"], ["used", "Used code"]]);
 const SALE_TYPE_MARK = "\u241e";
 
 function splitSaleName(stored) {
@@ -377,6 +378,7 @@ function normalize(data) {
       series: String(raw.series || unpacked.series || "").trim(),
       platform: raw.platform === "NS1" || raw.platform === "NS2" ? raw.platform : unpacked.platform || "",
       condition: String(raw.condition || ""),
+      codeStatus: CODE_LABELS.has(raw.codeStatus) ? raw.codeStatus : "",
       quantity: Math.max(0, int(raw.quantity)),
       cost: Math.max(0, Math.round(Number(raw.cost) || 0)),
       price: Math.max(0, Math.round(Number(raw.price) || 0)),
@@ -497,6 +499,7 @@ function itemRow(item, userId) {
     name: item.name,
     category: packCategory(item),
     condition: item.condition || "",
+    code_status: item.codeStatus || null,
     quantity: item.quantity,
     cost: item.cost,
     price: item.price,
@@ -574,6 +577,7 @@ function fromRemote(table, rows) {
       series: unpacked.series,
       platform: unpacked.platform || "",
       condition: row.condition || "",
+      codeStatus: row.code_status || "",
       quantity: row.quantity,
       cost: row.cost,
       price: row.price,
@@ -1018,14 +1022,14 @@ function rowHTML(item) {
   return `<tr data-id="${id}" class="${classes}">
     <td class="item" data-label="">
       <span class="item-title">
-        <button type="button" class="item-name" data-action="edit" data-id="${id}">${name}</button>
         ${switchTag(item)}
+        <button type="button" class="item-name" data-action="edit" data-id="${id}">${name}</button>
         ${reserved}
       </span>
       ${ship}
     </td>
     <td data-label="Type">${esc(item.category)}</td>
-    <td data-label="Condition">${esc(item.condition || "—")}</td>
+    <td data-label="Condition">${[item.condition, typeBucket(item.category) === "Game" && CODE_LABELS.get(item.codeStatus)].filter(Boolean).map(esc).join(" · ") || "-"}</td>
     <td class="num${wait === 0 ? " reprice-due" : ""}" data-label="Days to reprice" title="${esc(repriceTitle)}">${reprice}</td>
     <td class="num" data-label="Buy">${money(item.cost)}</td>
     <td class="num" data-label="Sell">${money(item.price)}</td>
@@ -2438,6 +2442,8 @@ function fillVersion(type, selected) {
   const field = $("#field-version");
   const select = $("#itemForm").platform;
   const game = typeBucket(type) === "Game";
+  $("#field-code").hidden = !game;
+  $("#itemForm").codeStatus.disabled = !game;
   field.hidden = !game;
   select.disabled = !game;
   if (!game) return;
@@ -2492,6 +2498,7 @@ function openItemDialog(id, focusPrice = false) {
     fillTypes(item.category);
     fillConditions(form.category.value, item.condition || "");
     fillVersion(form.category.value, item.platform || versionFromName(item.name));
+    form.codeStatus.value = item.codeStatus || "";
     form.cost.value = (item.cost / 100).toFixed(2);
     form.price.value = (item.price / 100).toFixed(2);
     form.notes.value = item.notes;
@@ -2532,6 +2539,7 @@ function readItemForm(form) {
     category: type,
     series: existing && existing.category === type ? String(existing.series || "").trim() : "",
     condition: hasCondition ? form.condition.value : "",
+    codeStatus: typeBucket(type) === "Game" ? form.codeStatus.value : "",
     platform: typeBucket(type) === "Game" && (form.platform.value === "NS1" || form.platform.value === "NS2") ? form.platform.value : "",
     quantity: existing ? Math.max(0, int(form.quantity.value)) : Math.max(1, int(form.quantity.value)),
     cost: Math.max(0, cents(form.cost.value)),
@@ -2569,6 +2577,8 @@ function onItemSubmit(event) {
     if (!item) return;
     const previousQty = item.quantity;
     const previousPrice = item.price;
+    const fundsBefore = totalFunds();
+    state.fundsAdjustment += (item.cost - draft.cost) * draft.quantity;
     Object.assign(item, draft);
     if (draft.price !== previousPrice) item.repricedAt = new Date().toISOString();
     if (draft.quantity !== previousQty) {
@@ -2579,11 +2589,11 @@ function onItemSubmit(event) {
         quantity: item.quantity,
         unitCost: previousQty,
       });
-      notify(`Recounted ${item.name} to ${item.quantity}.`);
+      notify(`Recounted ${item.name} to ${item.quantity}.${fundsChangeNote(fundsBefore)}`);
     } else if (draft.price !== previousPrice) {
-      notify(`Repriced ${item.name}. Next cut in 7 days.`);
+      notify(`Repriced ${item.name}. Next cut in 7 days.${fundsChangeNote(fundsBefore)}`);
     } else {
-      notify(`Updated ${item.name}.`);
+      notify(`Updated ${item.name}.${fundsChangeNote(fundsBefore)}`);
     }
     flash(item.id);
   } else {
