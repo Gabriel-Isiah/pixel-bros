@@ -204,6 +204,10 @@
           <span class="eyebrow">Search</span>
           <input id="saleSearch" type="search" placeholder="Game" autocomplete="off">
         </label>
+        <label class="search">
+          <span class="eyebrow">Sale date</span>
+          <input id="saleDate" type="date">
+        </label>
       </div>
       <div class="table-wrap">
         <table>
@@ -224,6 +228,11 @@
           <tbody id="saleRows"></tbody>
         </table>
       </div>
+      <nav id="salePager" class="sale-pager" aria-label="Sell log pages" hidden>
+        <button id="salePrev" class="quiet" type="button">Previous</button>
+        <span id="salePageLabel" aria-live="polite"></span>
+        <button id="saleNext" class="quiet" type="button">Next</button>
+      </nav>
     </section>
 
     <section id="panel-expenses" class="panel" role="tabpanel" aria-labelledby="tab-expenses" hidden>

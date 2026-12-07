@@ -5,6 +5,7 @@ const IMPORTED = "bns-imported-v1";
 const FUNDS_KEY = "bns-funds-adjustment";
 const TABLES = ["items", "movements", "expenses", "upcoming", "investors"];
 const SALE_TYPES = ["Game", "Hardware", "Accessory"];
+const ORDERS_PER_PAGE = 20;
 const CODE_LABELS = new Map([["none", "No code"], ["unused", "Unused code"], ["used", "Used code"]]);
 const SALE_TYPE_MARK = "\u241e";
 
@@ -643,6 +644,7 @@ let editingId = null;
 let tradeId = null;
 let orderDraft = null;
 let saleDeleteArmedId = null;
+let salePage = 1;
 let removeArmed = false;
 let deleteArmedId = null;
 let movementDeleteArmedId = null;
@@ -1340,9 +1342,8 @@ function fillTable(tbody, rows, colspan, message, renderRow) {
 }
 
 function saleItem(sale) {
-  return state.items.find((item) => item.id === sale.itemId)
-    || state.items.find((item) => item.name === sale.itemName)
-    || null;
+  if (sale.itemId) return itemById(sale.itemId);
+  return state.items.find((item) => item.name === sale.itemName) || null;
 }
 
 function monthBucket(key) {
@@ -2112,15 +2113,23 @@ function saleCategory(sale) {
 
 function renderSales() {
   const query = $("#saleSearch").value;
+  const date = $("#saleDate").value;
   const orders = orderGroups(salesList());
-  const matched = orders.filter((order) => textMatch(
+  const matched = orders.filter((order) => (!date || dayKey(new Date(order.at)) === date) && textMatch(
     query,
     ...order.lines.flatMap((sale) => {
       const item = saleItem(sale);
       return [sale.itemName, item?.condition || "", item?.category || sale.category || "", item?.series || ""];
     }),
   ));
-  const shown = query.trim() ? matched : orders;
+  const pages = Math.max(1, Math.ceil(matched.length / ORDERS_PER_PAGE));
+  salePage = Math.min(pages, Math.max(1, salePage));
+  const start = (salePage - 1) * ORDERS_PER_PAGE;
+  const shown = matched.slice(start, start + ORDERS_PER_PAGE);
+  $("#salePager").hidden = pages === 1;
+  $("#salePageLabel").textContent = `Page ${salePage} of ${pages}`;
+  $("#salePrev").disabled = salePage === 1;
+  $("#saleNext").disabled = salePage === pages;
   const monthSales = salesList().filter((sale) => monthKey(sale.at) === monthKeyFromDate(new Date()));
   const sold = monthSales.reduce((sum, sale) => sum + sale.quantity, 0);
   const profit = monthSales.reduce((sum, sale) => sum + (sale.profit || 0), 0);
@@ -2619,6 +2628,13 @@ function onItemSubmit(event) {
   $("#itemDialog").close();
 }
 
+function removeInventoryItem(item) {
+  for (const sale of salesList()) {
+    if (saleItem(sale) === item) sale.category = shownCategory(item);
+  }
+  state.items = state.items.filter((entry) => entry.id !== item.id);
+}
+
 function deleteItem(id) {
   if (deleteArmedId !== id) {
     deleteArmedId = id;
@@ -2627,7 +2643,7 @@ function deleteItem(id) {
   }
   const item = itemById(id);
   if (!item) return;
-  state.items = state.items.filter((entry) => entry.id !== id);
+  removeInventoryItem(item);
   deleteArmedId = null;
   notify(`Removed ${item.name}.`);
   save();
@@ -2642,7 +2658,7 @@ function removeItem() {
   }
   const item = itemById(editingId);
   if (!item) return;
-  state.items = state.items.filter((entry) => entry.id !== editingId);
+  removeInventoryItem(item);
   notify(`Removed ${item.name}.`);
   save();
   render();
@@ -2670,6 +2686,7 @@ function freshLine(item, held = 0) {
     lineId: uid(),
     itemId: item.id,
     itemName: item.name,
+    category: shownCategory(item),
     quantity: 1,
     unitPrice: item.price,
     unitCost: item.cost,
@@ -2841,7 +2858,7 @@ function deleteSale(id) {
   if (!lines.length) return;
   const before = totalFunds();
   for (const sale of lines) {
-    const item = movementItem(sale);
+    const item = saleItem(sale);
     if (item) item.quantity += sale.quantity;
   }
   state.movements = state.movements.filter((movement) => !(movement.type === "sell" && orderKey(movement) === id));
@@ -2895,7 +2912,7 @@ function onSellSubmit(event) {
   const pending = event.currentTarget.terms.value === "cop";
   const previous = salesList().filter((sale) => orderKey(sale) === orderDraft.id);
   for (const sale of previous) {
-    const item = movementItem(sale);
+    const item = saleItem(sale);
     if (item) item.quantity += sale.quantity;
   }
   state.movements = state.movements.filter((movement) => !(movement.type === "sell" && orderKey(movement) === orderDraft.id));
@@ -2905,7 +2922,7 @@ function onSellSubmit(event) {
     : null;
   const at = orderDraft.at || new Date().toISOString();
   for (const line of lines) {
-    const item = itemById(line.itemId) || state.items.find((entry) => entry.name === line.itemName) || null;
+    const item = saleItem(line);
     if (item) {
       item.quantity = Math.max(0, item.quantity - line.quantity);
       if (item.quantity === 0) {
@@ -2923,7 +2940,7 @@ function onSellSubmit(event) {
       unitPrice: line.unitPrice,
       profit: ((line.unitPrice || 0) - (line.unitCost || 0)) * line.quantity,
       at,
-      ...(!item && line.category ? { category: line.category } : {}),
+      category: item ? shownCategory(item) : line.category,
       ...(terms ? { terms } : {}),
     });
     if (item) flash(item.id);
@@ -3449,7 +3466,21 @@ function bind() {
     render();
   });
 
-  for (const id of ["saleSearch", "expenseSearch", "upcomingSearch", "investorSearch", "historySearch"]) {
+  for (const id of ["saleSearch", "saleDate"]) {
+    $(`#${id}`).addEventListener("input", () => {
+      salePage = 1;
+      renderSales();
+    });
+  }
+  $("#salePrev").addEventListener("click", () => {
+    salePage--;
+    renderSales();
+  });
+  $("#saleNext").addEventListener("click", () => {
+    salePage++;
+    renderSales();
+  });
+  for (const id of ["expenseSearch", "upcomingSearch", "investorSearch", "historySearch"]) {
     $(`#${id}`).addEventListener("input", () => render());
   }
 
