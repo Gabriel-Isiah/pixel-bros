@@ -695,8 +695,11 @@ tr.flash td { animation: rowflash 1.2s ease; }
   padding: 2px 0;
 }
 
+.reservation-controls .reserve-tag { width: 7.5rem; }
+
 .reserve-block {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 18px;
 }
@@ -956,6 +959,7 @@ td.empty,
 .month-plot {
   position: relative;
   height: 168px;
+  min-width: calc(var(--months) * 104px);
 }
 
 .month-plot svg {
