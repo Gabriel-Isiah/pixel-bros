@@ -4,6 +4,41 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#2f4e3c">
+  <script>
+    (() => {
+      const key = "pixel-bros-theme";
+      const system = window.matchMedia("(prefers-color-scheme: dark)");
+      let preference;
+      try { preference = localStorage.getItem(key); } catch { /* Use the system setting. */ }
+
+      function applyTheme() {
+        const dark = preference === "dark" || (preference !== "light" && system.matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#121a16" : "#2f4e3c";
+        for (const button of document.querySelectorAll("[data-theme-toggle]")) {
+          button.setAttribute("aria-pressed", String(dark));
+        }
+      }
+
+      applyTheme();
+      system.addEventListener("change", applyTheme);
+      window.addEventListener("storage", (event) => {
+        if (event.key !== key && event.key !== null) return;
+        preference = event.newValue;
+        applyTheme();
+      });
+      document.addEventListener("DOMContentLoaded", () => {
+        applyTheme();
+        for (const button of document.querySelectorAll("[data-theme-toggle]")) {
+          button.addEventListener("click", () => {
+            preference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+            applyTheme();
+            try { localStorage.setItem(key, preference); } catch { /* Keep the choice for this visit. */ }
+          });
+        }
+      });
+    })();
+  </script>
   <meta name="description" content="A buy and sell ledger for stock, sales, expenses, and investors.">
   <title>Pixel Bros BNS</title>
   <link rel="icon" href="images/logo.png">
@@ -16,7 +51,10 @@
   <p id="boot" class="boot">Loading the ledger…</p>
   <section id="auth" class="auth" hidden>
     <div class="auth-card">
-      <p class="eyebrow">Pixel Bros</p>
+      <div class="auth-heading">
+        <p class="eyebrow">Pixel Bros</p>
+        <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark mode</button>
+      </div>
       <h2 id="authHeading">Sign in</h2>
       <p id="authMessage" class="hint"></p>
       <form id="authForm" class="fields" autocomplete="on">
@@ -57,6 +95,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-pressed="false">Dark mode</button>
         <button type="button" class="quiet" id="adminsBtn">Admins</button>
         <button type="button" class="quiet" id="signOutBtn">Sign out</button>
         <button type="button" class="primary" id="addBtn" hidden>Add item</button>
