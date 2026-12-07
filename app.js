@@ -2834,6 +2834,9 @@ function removeInventoryItem(item) {
     if (saleItem(sale) === item) sale.category = shownCategory(item);
   }
   state.items = state.items.filter((entry) => entry.id !== item.id);
+  const refund = typeBucket(item.category) === "Game" ? item.cost * item.quantity : 0;
+  state.fundsAdjustment += refund;
+  notify(`Removed ${item.name}.${refund ? ` Returned ${money(refund)} to total funds.` : ""}`);
 }
 
 function deleteItem(id) {
@@ -2846,7 +2849,6 @@ function deleteItem(id) {
   if (!item) return;
   removeInventoryItem(item);
   deleteArmedId = null;
-  notify(`Removed ${item.name}.`);
   save();
   render();
 }
@@ -2860,7 +2862,6 @@ function removeItem() {
   const item = itemById(editingId);
   if (!item) return;
   removeInventoryItem(item);
-  notify(`Removed ${item.name}.`);
   save();
   render();
   $("#itemDialog").close();
