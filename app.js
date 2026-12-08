@@ -2498,7 +2498,8 @@ function captionStock(items, platform) {
     lines.sort((a, b) => a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) || a.line.localeCompare(b.line));
     return [...new Set(lines.map((entry) => entry.line))].join("\n");
   }
-  const blocks = [`<strong>NINTENDO SWITCH ${platform === "NS2" ? "2" : "1"} GAMES</strong>`];
+  const heading = `<strong>NINTENDO SWITCH ${platform === "NS2" ? "2" : "1"} GAMES</strong>`;
+  const blocks = [];
   if (split) {
     blocks.push(`<strong>WITH CASE</strong>\n${listings(withCase)}`, `<strong>CART ONLY</strong>\n${listings(cartOnly)}`);
     const other = games.filter((item) => !withCase.includes(item) && !cartOnly.includes(item));
@@ -2506,7 +2507,7 @@ function captionStock(items, platform) {
   } else {
     blocks.push(listings(games));
   }
-  return blocks.join("\n\n");
+  return `${heading}\n${blocks.join("\n\n")}`;
 }
 
 function renderCaption() {
@@ -2531,21 +2532,15 @@ function renderCaption() {
   const caption = `<strong>FOR SALE @ Pixel Bros!</strong>
 💰 Need cash? We're always buying games! PM us your offers.
 🔄 Trades accepted! Trade values are higher than listed prices.
-
 ㅤ
-
 💚 <strong>BUNDLE DEALS</strong> 💛
 • 2 games: <strong>₱100 OFF</strong>
 • 3 games: <strong>₱100 OFF + FREE LBC/J&amp;T shipping</strong>
-
 ㅤ
-
 <strong>AVAILABLE STOCK | ${stamp}</strong>
-
-${sections.join("\n\n")}
-
 ㅤ
-
+${sections.join("\nㅤ\n")}
+ㅤ
 📍 <strong>PICKUP / DELIVERY (PREFERRED)</strong>
 • Maypajo, South Caloocan
 • Lalamove / GrabExpress / J&amp;T / LBC / Courier of your choice
