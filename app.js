@@ -2548,12 +2548,7 @@ ${sections.join("\nㅤ\n")}
 <em>Shipping fee is shouldered by the buyer unless eligible for free shipping.</em>
 
 🤝 <strong>MEETUPS</strong>
-• Maypajo, Caloocan
-• SM Center Sangandaan
-• SM City Grand Central
-• LRT Stations
-
-<em>Nearby meetups or by schedule. Mall and LRT meetups: Tues/Thurs, 10 AM.</em>
+• Maypajo, South Caloocan area only.
 
 💳 <strong>PAYMENT:</strong> Cash / GCash / Bank Transfer
 
